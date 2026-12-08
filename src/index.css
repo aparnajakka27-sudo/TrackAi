@@ -1,0 +1,243 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #F7F7FC;
+  --surface: #FFFFFF;
+  --surface-muted: #EFEAFE;
+  --surface-subtle: #F0F1F8;
+  --surface-elevated: #FFFFFF;
+  --midnight: #111329;
+  --primary-indigo: #282552;
+  --primary: #8065FF;
+  --primary-hover: #6E52F5;
+  --primary-fg: #FFFFFF;
+  --secondary: #B7A6FF;
+  --accent: #27DCC0;
+  --text: #111329;
+  --muted: #8589A5;
+  --border: #E5E6F2;
+  --success: #159B78;
+  --warning: #E8A23B;
+  --danger: #E35D70;
+  --shadow-card: 0 1px 2px rgba(17, 19, 41, 0.04), 0 10px 26px -10px rgba(40, 37, 82, 0.08);
+  --shadow-elevated: 0 18px 42px -12px rgba(17, 19, 41, 0.16), 0 4px 12px rgba(40, 37, 82, 0.06);
+}
+
+html.dark {
+  --bg: #0C0E1E;
+  --surface: #14172D;
+  --surface-muted: #211E44;
+  --surface-subtle: #1A1E38;
+  --surface-elevated: #191D36;
+  --midnight: #0A0B18;
+  --primary-indigo: #ECEEFF;
+  --primary: #8F77FF;
+  --primary-hover: #A28EFF;
+  --primary-fg: #FFFFFF;
+  --secondary: #B7A6FF;
+  --accent: #27DCC0;
+  --text: #F7F7FC;
+  --muted: #989DBB;
+  --border: #272B49;
+  --success: #24C498;
+  --warning: #F2B552;
+  --danger: #F07184;
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 28px -10px rgba(0, 0, 0, 0.5);
+  --shadow-elevated: 0 22px 48px -12px rgba(0, 0, 0, 0.65);
+}
+
+@layer base {
+  html {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg);
+    color: var(--text);
+    overflow-x: hidden;
+    transition: background-color 200ms ease, color 200ms ease;
+  }
+
+  h1, h2, h3, h4, .font-heading {
+    font-family: 'Manrope', 'Inter', sans-serif;
+    letter-spacing: -0.03em;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .trace-card {
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 1.125rem;
+    box-shadow: var(--shadow-card);
+    transition: border-color 180ms ease, box-shadow 180ms ease, background-color 200ms ease;
+  }
+
+  .trace-card-interactive:hover {
+    border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+    box-shadow: var(--shadow-elevated);
+  }
+
+  .trace-dark-stage {
+    position: relative;
+    overflow: hidden;
+    background-color: #111329;
+    color: #F7F7FC;
+    background-image:
+      radial-gradient(60% 60% at 82% 18%, rgba(39, 220, 192, 0.14) 0%, transparent 70%),
+      radial-gradient(55% 60% at 15% 10%, rgba(128, 101, 255, 0.22) 0%, transparent 72%);
+  }
+
+  .trace-grid-bg {
+    background-size: 38px 38px;
+    background-image:
+      linear-gradient(to right, rgba(183, 166, 255, 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(183, 166, 255, 0.06) 1px, transparent 1px);
+  }
+
+  .trace-input {
+    width: 100%;
+    background-color: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 0.7rem;
+    padding: 0.68rem 0.95rem;
+    font-size: 0.9rem;
+    line-height: 1.45;
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+  }
+
+  .trace-input::placeholder {
+    color: var(--muted);
+  }
+
+  .trace-input:focus {
+    border-color: var(--primary);
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 20%, transparent);
+  }
+
+  .trace-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background-color: var(--primary);
+    color: var(--primary-fg);
+    font-weight: 600;
+    font-size: 0.875rem;
+    padding: 0.68rem 1.3rem;
+    border-radius: 0.7rem;
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--primary) 34%, transparent);
+    transition: background-color 150ms ease, transform 120ms ease, box-shadow 150ms ease, opacity 150ms ease;
+    cursor: pointer;
+  }
+
+  .trace-btn-primary:hover:not(:disabled) {
+    background-color: var(--primary-hover);
+    transform: translateY(-1px);
+    box-shadow: 0 8px 22px color-mix(in srgb, var(--primary) 38%, transparent);
+  }
+
+  .trace-btn-primary:active:not(:disabled) {
+    transform: translateY(0);
+  }
+
+  .trace-btn-primary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .trace-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background-color: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    font-weight: 500;
+    font-size: 0.875rem;
+    padding: 0.68rem 1.2rem;
+    border-radius: 0.7rem;
+    transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+    cursor: pointer;
+  }
+
+  .trace-btn-secondary:hover:not(:disabled) {
+    background-color: var(--surface-subtle);
+    border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
+  }
+
+  .trace-btn-secondary:active:not(:disabled) {
+    transform: scale(0.99);
+  }
+
+  .trace-btn-accent {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    background-color: #27DCC0;
+    color: #0D1024;
+    font-weight: 700;
+    font-size: 0.875rem;
+    padding: 0.68rem 1.25rem;
+    border-radius: 0.7rem;
+    box-shadow: 0 4px 16px rgba(39, 220, 192, 0.3);
+    transition: transform 120ms ease, filter 150ms ease, opacity 150ms ease;
+    cursor: pointer;
+  }
+
+  .trace-btn-accent:hover:not(:disabled) {
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+  }
+
+  .trace-btn-accent:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+@keyframes trace-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.trace-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--surface-subtle) 25%,
+    color-mix(in srgb, var(--surface) 60%, var(--surface-subtle)) 50%,
+    var(--surface-subtle) 75%
+  );
+  background-size: 200% 100%;
+  animation: trace-shimmer 1.6s infinite linear;
+  border-radius: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trace-skeleton {
+    animation: none;
+  }
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
