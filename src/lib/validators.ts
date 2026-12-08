@@ -142,38 +142,97 @@ export function validateReportDate(dateStr: string): ValidationResult {
   return { valid: true };
 }
 
+export const EMAIL_RATE_LIMIT_FRIENDLY_MESSAGE =
+  "We've sent too many verification emails recently. Please wait before trying again.";
+
+interface ExtractedAuthError {
+  code: string;
+  status: number | null;
+  message: string;
+}
+
+export function extractAuthErrorMeta(err: unknown): ExtractedAuthError {
+  if (typeof err === 'string') {
+    return { code: '', status: null, message: err };
+  }
+  if (err && typeof err === 'object') {
+    const rec = err as { code?: unknown; status?: unknown; message?: unknown };
+    return {
+      code: typeof rec.code === 'string' ? rec.code.toLowerCase() : '',
+      status: typeof rec.status === 'number' ? rec.status : null,
+      message: typeof rec.message === 'string' ? rec.message : '',
+    };
+  }
+  return { code: '', status: null, message: '' };
+}
+
+/**
+ * Identifies Supabase Auth email or request rate-limit responses (HTTP 429,
+ * over_email_send_rate_limit, over_request_rate_limit, etc.).
+ */
+export function isEmailRateLimitError(err: unknown): boolean {
+  const { code, status, message } = extractAuthErrorMeta(err);
+  const lower = message.toLowerCase();
+  if (
+    code === 'over_email_send_rate_limit' ||
+    code === 'over_request_rate_limit' ||
+    status === 429
+  ) {
+    return true;
+  }
+  return (
+    lower.includes('email rate limit exceeded') ||
+    lower.includes('over_email_send_rate_limit') ||
+    lower.includes('over_request_rate_limit') ||
+    lower.includes('only request this after') ||
+    lower.includes('rate limit') ||
+    lower.includes('too many requests')
+  );
+}
+
 /**
  * Normalizes Supabase Auth & network error messages into clear, safe user feedback.
  */
 export function formatAuthErrorMessage(err: unknown): string {
-  const raw =
-    typeof err === 'string'
-      ? err
-      : err && typeof err === 'object' && 'message' in err
-        ? String((err as { message?: unknown }).message ?? '')
-        : '';
-  const lower = raw.toLowerCase();
+  const { code, message } = extractAuthErrorMeta(err);
+  const lower = message.toLowerCase();
 
-  if (!raw || lower.includes('failed to fetch') || lower.includes('networkerror')) {
+  if (isEmailRateLimitError(err)) {
+    return EMAIL_RATE_LIMIT_FRIENDLY_MESSAGE;
+  }
+  if (!message || lower.includes('failed to fetch') || lower.includes('networkerror')) {
     return 'Network connection failed while contacting authentication service. Please check your connection and try again.';
   }
-  if (lower.includes('invalid login credentials')) {
+  if (code === 'invalid_credentials' || lower.includes('invalid login credentials')) {
     return 'Incorrect email or password. Double-check your credentials or reset your password.';
   }
-  if (lower.includes('email not confirmed')) {
+  if (code === 'email_not_confirmed' || lower.includes('email not confirmed')) {
     return 'Your email address is not verified yet. Check your inbox or resend the verification email below.';
   }
-  if (lower.includes('user already registered') || lower.includes('already been registered')) {
+  if (
+    code === 'user_already_exists' ||
+    code === 'email_exists' ||
+    lower.includes('user already registered') ||
+    lower.includes('already been registered')
+  ) {
     return 'An account with this email already exists. Try signing in or resetting your password.';
   }
-  if (lower.includes('otp_expired') || lower.includes('token has expired') || lower.includes('expired')) {
+  if (code === 'weak_password') {
+    return 'Password is too weak. Use at least 8 characters with letters and numbers.';
+  }
+  if (code === 'email_address_invalid') {
+    return 'Please enter a valid email address.';
+  }
+  if (
+    code === 'otp_expired' ||
+    lower.includes('otp_expired') ||
+    lower.includes('token has expired') ||
+    lower.includes('expired')
+  ) {
     return 'This verification or recovery link has expired or was already used. Request a fresh link to continue.';
   }
   if (lower.includes('auth session missing')) {
     return 'Your verification or recovery session is missing or expired. Please request a new link.';
   }
-  if (lower.includes('rate limit') || lower.includes('too many requests')) {
-    return 'Too many authentication attempts. Please wait a minute before trying again.';
-  }
-  return raw;
+  return message;
 }

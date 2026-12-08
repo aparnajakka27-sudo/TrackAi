@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 
@@ -66,7 +66,9 @@ import {
 } from '../src/pages/AuthPages';
 import { ProtectedRoute } from '../src/components/ProtectedRoute';
 import {
+  EMAIL_RATE_LIMIT_FRIENDLY_MESSAGE,
   formatAuthErrorMessage,
+  isEmailRateLimitError,
   validateEmailAddress,
   validateImageFileClient,
   validatePasswordStrength,
@@ -115,7 +117,28 @@ describe('TRACE AI Validators & Input Sanity', () => {
     expect(validateReportDate('2026-12-06').valid).toBe(true);
   });
 
-  it('formats Supabase auth and network errors clearly', () => {
+  it('formats Supabase auth, email rate-limit (429 / over_email_send_rate_limit), and network errors clearly', () => {
+    expect(
+      isEmailRateLimitError({
+        status: 429,
+        code: 'over_email_send_rate_limit',
+        message: 'email rate limit exceeded',
+      })
+    ).toBe(true);
+    expect(
+      formatAuthErrorMessage({
+        status: 429,
+        code: 'over_email_send_rate_limit',
+        message: 'email rate limit exceeded',
+      })
+    ).toBe(EMAIL_RATE_LIMIT_FRIENDLY_MESSAGE);
+    expect(
+      formatAuthErrorMessage({
+        status: 429,
+        code: 'over_request_rate_limit',
+        message: 'For security purposes, you can only request this after 58 seconds.',
+      })
+    ).toBe(EMAIL_RATE_LIMIT_FRIENDLY_MESSAGE);
     expect(formatAuthErrorMessage(new Error('Failed to fetch'))).toMatch(/Network connection failed/i);
     expect(formatAuthErrorMessage({ message: 'Invalid login credentials' })).toMatch(
       /Incorrect email or password/i
@@ -343,5 +366,132 @@ describe('TRACE AI Complete Authentication Lifecycle (Mocked Supabase Auth)', ()
       </MotionConfig>
     );
     expect(screen.getByText('Admin Secret Panel')).toBeInTheDocument();
+  });
+
+  it('Signup: handles over_email_send_rate_limit gracefully with friendly message, 60s countdown cooldown, no auto-retry, and keeps Login working', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mockSignUp.mockResolvedValueOnce({
+        data: { user: null, session: null },
+        error: {
+          status: 429,
+          code: 'over_email_send_rate_limit',
+          message: 'email rate limit exceeded',
+        },
+      });
+
+      renderWithRouter(
+        <Routes>
+          <Route path="/signup" element={<SignupPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/dashboard" element={<div>Verified User Workspace</div>} />
+        </Routes>,
+        ['/signup']
+      );
+
+      fireEvent.change(screen.getByLabelText(/Full name/i), { target: { value: 'Alex Rivera' } });
+      fireEvent.change(screen.getByLabelText(/Email address/i), {
+        target: { value: 'alex@university.edu' },
+      });
+      fireEvent.change(screen.getByLabelText(/^Password$/i), {
+        target: { value: 'TraceAi2026' },
+      });
+      fireEvent.change(screen.getByLabelText(/Confirm password/i), {
+        target: { value: 'TraceAi2026' },
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /Create Account/i }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(EMAIL_RATE_LIMIT_FRIENDLY_MESSAGE);
+      expect(alert).not.toHaveTextContent(/valid email/i);
+      expect(alert).not.toHaveTextContent(/password/i);
+
+      // Cooldown starts at 60s on both Submit & Resend and prevents duplicate / automatic calls
+      const cooldownSubmit = screen.getByRole('button', { name: /Try again in 60s/i });
+      const cooldownResend = screen.getByRole('button', {
+        name: /Resend Verification Email \(60s\)/i,
+      });
+      expect(cooldownSubmit).toBeDisabled();
+      expect(cooldownResend).toBeDisabled();
+
+      fireEvent.click(cooldownSubmit);
+      fireEvent.click(cooldownResend);
+      expect(mockSignUp).toHaveBeenCalledTimes(1);
+      expect(mockResend).not.toHaveBeenCalled();
+
+      // Already-registered verified user can still sign in cleanly even while email sending is rate-limited
+      fireEvent.click(screen.getByRole('link', { name: /^Sign in$/i }));
+      mockSignInWithPassword.mockResolvedValueOnce({
+        data: { session: { access_token: 'verified-tok', user: { id: 'u-verified' } } },
+        error: null,
+      });
+      fireEvent.change(await screen.findByLabelText(/Email address/i), {
+        target: { value: 'verified@university.edu' },
+      });
+      fireEvent.change(screen.getByLabelText(/^Password$/i), {
+        target: { value: 'TraceAi2026' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Sign in/i }));
+      expect(await screen.findByText('Verified User Workspace')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Signup resend button enforces 60-second cooldown with live countdown and handles rate-limited resend', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mockSignUp.mockResolvedValueOnce({
+        data: { user: { id: 'u-pending', identities: [{ id: 'id-p' }] }, session: null },
+        error: null,
+      });
+
+      renderWithRouter(
+        <Routes>
+          <Route path="/signup" element={<SignupPage />} />
+        </Routes>,
+        ['/signup']
+      );
+
+      fireEvent.change(screen.getByLabelText(/Full name/i), { target: { value: 'Alex Rivera' } });
+      fireEvent.change(screen.getByLabelText(/Email address/i), {
+        target: { value: 'pending@university.edu' },
+      });
+      fireEvent.change(screen.getByLabelText(/^Password$/i), {
+        target: { value: 'TraceAi2026' },
+      });
+      fireEvent.change(screen.getByLabelText(/Confirm password/i), {
+        target: { value: 'TraceAi2026' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Create Account/i }));
+
+      const resendBtn = await screen.findByRole('button', {
+        name: /Resend Verification Email/i,
+      });
+      mockResend.mockResolvedValueOnce({
+        error: {
+          status: 429,
+          code: 'over_email_send_rate_limit',
+          message: 'email rate limit exceeded',
+        },
+      });
+      fireEvent.click(resendBtn);
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(EMAIL_RATE_LIMIT_FRIENDLY_MESSAGE);
+      expect(
+        screen.getByRole('button', { name: /Resend Verification Email \(60s\)/i })
+      ).toBeDisabled();
+
+      // Advance 60 seconds cleanly via single interval and verify countdown clears
+      await act(async () => {
+        vi.advanceTimersByTime(60_000);
+      });
+
+      const reEnabled = screen.getByRole('button', { name: /^Resend Verification Email$/i });
+      expect(reEnabled).not.toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

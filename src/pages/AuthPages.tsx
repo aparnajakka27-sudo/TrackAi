@@ -6,10 +6,36 @@ import { useTheme } from '../context/ThemeContext';
 import { apiRequest } from '../lib/api';
 import {
   formatAuthErrorMessage,
+  isEmailRateLimitError,
   validateEmailAddress,
   validateFullName,
   validatePasswordStrength,
 } from '../lib/validators';
+
+const RESEND_COOLDOWN_SECONDS = 60;
+
+function useCooldown() {
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const isCoolingDown = secondsLeft > 0;
+
+  useEffect(() => {
+    if (!isCoolingDown) return;
+    const timer = window.setInterval(() => {
+      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isCoolingDown]);
+
+  const startCooldown = (seconds = RESEND_COOLDOWN_SECONDS) => {
+    setSecondsLeft(seconds);
+  };
+
+  return {
+    secondsLeft,
+    isCoolingDown,
+    startCooldown,
+  };
+}
 import {
   AlertCircle,
   Check,
@@ -129,6 +155,7 @@ export function LoginPage() {
   const [info, setInfo] = useState<string | null>(null);
   const [needsResend, setNeedsResend] = useState(false);
   const [resending, setResending] = useState(false);
+  const resendCooldown = useCooldown();
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
@@ -150,7 +177,7 @@ export function LoginPage() {
       setError(emailCheck.error || 'Enter your account email first.');
       return;
     }
-    if (!supabase || resending) return;
+    if (!supabase || resending || resendCooldown.isCoolingDown) return;
 
     setResending(true);
     setError(null);
@@ -163,12 +190,18 @@ export function LoginPage() {
       });
       if (resendErr) {
         setError(formatAuthErrorMessage(resendErr));
+        if (isEmailRateLimitError(resendErr)) {
+          resendCooldown.startCooldown(RESEND_COOLDOWN_SECONDS);
+        }
       } else {
         setInfo(`Verification email re-sent to ${emailCheck.trimmed}. Please check your inbox.`);
-        setNeedsResend(false);
+        resendCooldown.startCooldown(RESEND_COOLDOWN_SECONDS);
       }
     } catch (err) {
       setError(formatAuthErrorMessage(err));
+      if (isEmailRateLimitError(err)) {
+        resendCooldown.startCooldown(RESEND_COOLDOWN_SECONDS);
+      }
     } finally {
       setResending(false);
     }
@@ -255,7 +288,7 @@ export function LoginPage() {
             <button
               type="button"
               onClick={handleResendConfirmation}
-              disabled={resending}
+              disabled={resending || resendCooldown.isCoolingDown}
               className="trace-btn-secondary w-fit py-1.5 px-3 text-xs text-[var(--text)]"
             >
               {resending ? (
@@ -263,7 +296,11 @@ export function LoginPage() {
               ) : (
                 <RefreshCw className="h-3.5 w-3.5" />
               )}
-              Resend verification email
+              {resending
+                ? 'Sending verification email...'
+                : resendCooldown.isCoolingDown
+                  ? `Resend available in ${resendCooldown.secondsLeft}s`
+                  : 'Resend verification email'}
             </button>
           )}
         </div>
@@ -339,7 +376,9 @@ export function SignupPage() {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [pendingVerifyEmail, setPendingVerifyEmail] = useState<string | null>(null);
+  const [rateLimitEmail, setRateLimitEmail] = useState<string | null>(null);
   const [resending, setResending] = useState(false);
+  const emailCooldown = useCooldown();
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
@@ -350,24 +389,34 @@ export function SignupPage() {
   }
 
   const handleResend = async () => {
-    if (!supabase || !pendingVerifyEmail || resending) return;
+    const targetEmail = pendingVerifyEmail || rateLimitEmail;
+    if (!supabase || !targetEmail || resending || emailCooldown.isCoolingDown) return;
     setResending(true);
     setError(null);
     try {
       const { error: resendErr } = await supabase.auth.resend({
         type: 'signup',
-        email: pendingVerifyEmail,
+        email: targetEmail,
         options: { emailRedirectTo: `${window.location.origin}/login` },
       });
       if (resendErr) {
         setError(formatAuthErrorMessage(resendErr));
+        if (isEmailRateLimitError(resendErr)) {
+          emailCooldown.startCooldown(RESEND_COOLDOWN_SECONDS);
+        }
       } else {
+        setPendingVerifyEmail(targetEmail);
+        setRateLimitEmail(null);
+        emailCooldown.startCooldown(RESEND_COOLDOWN_SECONDS);
         setSuccessMsg(
-          `Verification link re-sent to ${pendingVerifyEmail}. Open the link in your inbox before signing in.`
+          `Verification link re-sent to ${targetEmail}. Open the link in your inbox before signing in.`
         );
       }
     } catch (err) {
       setError(formatAuthErrorMessage(err));
+      if (isEmailRateLimitError(err)) {
+        emailCooldown.startCooldown(RESEND_COOLDOWN_SECONDS);
+      }
     } finally {
       setResending(false);
     }
@@ -375,7 +424,7 @@ export function SignupPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loading) return;
+    if (loading || (rateLimitEmail && emailCooldown.isCoolingDown)) return;
 
     setError(null);
     setSuccessMsg(null);
@@ -421,6 +470,10 @@ export function SignupPage() {
 
       if (authErr) {
         setError(formatAuthErrorMessage(authErr));
+        if (isEmailRateLimitError(authErr)) {
+          setRateLimitEmail(emailCheck.trimmed);
+          emailCooldown.startCooldown(RESEND_COOLDOWN_SECONDS);
+        }
         return;
       }
 
@@ -438,6 +491,7 @@ export function SignupPage() {
       }
 
       if (data.user) {
+        setRateLimitEmail(null);
         setPendingVerifyEmail(emailCheck.trimmed);
         setSuccessMsg(
           `Account created for ${emailCheck.trimmed}! Check your inbox and open the verification link to activate your account.`
@@ -447,6 +501,10 @@ export function SignupPage() {
       }
     } catch (err) {
       setError(formatAuthErrorMessage(err));
+      if (isEmailRateLimitError(err)) {
+        setRateLimitEmail(emailCheck.trimmed);
+        emailCooldown.startCooldown(RESEND_COOLDOWN_SECONDS);
+      }
     } finally {
       setLoading(false);
     }
@@ -462,10 +520,36 @@ export function SignupPage() {
       {error && (
         <div
           role="alert"
-          className="flex items-start gap-2 rounded-xl border p-3 text-sm text-[var(--danger)] border-[var(--danger)]"
+          className="flex flex-col gap-2.5 rounded-xl border p-3.5 text-sm text-[var(--danger)] border-[var(--danger)]"
         >
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span>{error}</span>
+          <div className="flex items-start gap-2">
+            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+            <span>{error}</span>
+          </div>
+          {rateLimitEmail && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleResend}
+                disabled={resending || emailCooldown.isCoolingDown}
+                className="trace-btn-secondary py-1.5 px-3 text-xs text-[var(--text)]"
+              >
+                {resending ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                {resending
+                  ? 'Sending verification email...'
+                  : emailCooldown.isCoolingDown
+                    ? `Resend Verification Email (${emailCooldown.secondsLeft}s)`
+                    : 'Resend Verification Email'}
+              </button>
+              <Link to="/login" className="text-xs font-semibold text-[var(--primary)] hover:underline">
+                Already verified? Sign in
+              </Link>
+            </div>
+          )}
         </div>
       )}
 
@@ -483,7 +567,7 @@ export function SignupPage() {
               <button
                 type="button"
                 onClick={handleResend}
-                disabled={resending}
+                disabled={resending || emailCooldown.isCoolingDown}
                 className="trace-btn-secondary py-1.5 px-3 text-xs text-[var(--text)]"
               >
                 {resending ? (
@@ -491,7 +575,11 @@ export function SignupPage() {
                 ) : (
                   <RefreshCw className="h-3.5 w-3.5" />
                 )}
-                Resend Verification Email
+                {resending
+                  ? 'Sending verification email...'
+                  : emailCooldown.isCoolingDown
+                    ? `Resend Verification Email (${emailCooldown.secondsLeft}s)`
+                    : 'Resend Verification Email'}
               </button>
             )}
             <Link to="/login" className="trace-btn-primary py-1.5 px-3 text-xs">
@@ -595,11 +683,19 @@ export function SignupPage() {
 
         <button
           type="submit"
-          disabled={loading || !isSupabaseClientConfigured}
+          disabled={
+            loading ||
+            !isSupabaseClientConfigured ||
+            Boolean(rateLimitEmail && emailCooldown.isCoolingDown)
+          }
           className="trace-btn-primary w-full py-2.5"
         >
           {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-          {loading ? 'Creating account...' : 'Create Account'}
+          {loading
+            ? 'Creating account...'
+            : rateLimitEmail && emailCooldown.isCoolingDown
+              ? `Try again in ${emailCooldown.secondsLeft}s`
+              : 'Create Account'}
         </button>
       </form>
 
@@ -618,10 +714,11 @@ export function ForgotPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const [sentEmail, setSentEmail] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const resetCooldown = useCooldown();
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (loading) return;
+    if (loading || resetCooldown.isCoolingDown) return;
 
     setError(null);
     setSentEmail(null);
@@ -644,11 +741,18 @@ export function ForgotPasswordPage() {
       });
       if (resetErr) {
         setError(formatAuthErrorMessage(resetErr));
+        if (isEmailRateLimitError(resetErr)) {
+          resetCooldown.startCooldown(RESEND_COOLDOWN_SECONDS);
+        }
         return;
       }
       setSentEmail(emailCheck.trimmed);
+      resetCooldown.startCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
       setError(formatAuthErrorMessage(err));
+      if (isEmailRateLimitError(err)) {
+        resetCooldown.startCooldown(RESEND_COOLDOWN_SECONDS);
+      }
     } finally {
       setLoading(false);
     }
@@ -701,11 +805,17 @@ export function ForgotPasswordPage() {
         </div>
         <button
           type="submit"
-          disabled={loading || !isSupabaseClientConfigured}
+          disabled={loading || resetCooldown.isCoolingDown || !isSupabaseClientConfigured}
           className="trace-btn-primary w-full py-2.5"
         >
           {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-          {loading ? 'Sending...' : sentEmail ? 'Resend Reset Link' : 'Send Reset Link'}
+          {loading
+            ? 'Sending...'
+            : resetCooldown.isCoolingDown
+              ? `Resend Reset Link (${resetCooldown.secondsLeft}s)`
+              : sentEmail
+                ? 'Resend Reset Link'
+                : 'Send Reset Link'}
         </button>
       </form>
 
