@@ -1,8 +1,8 @@
-# LOSTANDFOUNDAI — TRACE AI
+# TrackAi — TRACE AI
 
 **Find what matters. Recover with confidence.**
 
-TRACE AI is a privacy-first AI Lost & Found intelligence platform built for the **PromptWars × NIAT — The Lost & Found Detective** challenge. It pairs **Google Gemini Vision** object recognition and visual search with explainable multi-factor matching, server-side secret ownership verification, PostgreSQL Row-Level Security (RLS), and safe verified handoff coordination.
+TRACE AI (`TrackAi`) is a privacy-first AI Lost & Found intelligence platform built for the **PromptWars × NIAT — The Lost & Found Detective** challenge. It pairs **Google Gemini Vision** object recognition and visual search with explainable multi-factor matching, server-side secret ownership verification, PostgreSQL Row-Level Security (RLS), and safe verified handoff coordination.
 
 ---
 
@@ -27,8 +27,8 @@ TRACE AI is a privacy-first AI Lost & Found intelligence platform built for the 
 
 1. Clone this repository and install dependencies:
    ```bash
-   git clone https://github.com/aparnajakka27-sudo/LOSTANDFOUNDAI.git
-   cd LOSTANDFOUNDAI
+   git clone https://github.com/aparnajakka27-sudo/TrackAi.git
+   cd TrackAi
    npm install
    ```
 2. Configure environment variables:
